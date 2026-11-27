@@ -1,0 +1,32 @@
+id = "zenkakud-lsp"
+name = "ZEnkakuD"
+version = "0.1.0"
+schema_version = 1
+authors = ["ZEnkakuD contributors"]
+description = "Reports full-width spaces (U+3000) as you edit."
+repository = ""
+
+[language_servers.zenkakud-lsp]
+name = "ZEnkakuD"
+languages = [
+    "C",
+    "C++",
+    "CSS",
+    "Go",
+    "HTML",
+    "JavaScript",
+    "JSON",
+    "JSONC",
+    "Markdown",
+    "Plain Text",
+    "Python",
+    "Ruby",
+    "Rust",
+    "Shell Script",
+    "SQL",
+    "TOML",
+    "TSX",
+    "TypeScript",
+    "Vue.js",
+    "YAML",
+]
