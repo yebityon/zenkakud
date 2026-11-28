@@ -1,9 +1,10 @@
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 use zenkakud_lsp::read_lsp_payload;
-use zenkakud_lsp::write_palyad_as_json;
 use zenkakud_lsp::rpc_error;
+use zenkakud_lsp::write_palyad_as_json;
 
 //
 // Zed <-> wasm <-> ZenkakuDLsp
@@ -34,8 +35,10 @@ fn main() -> ExitCode {
 
 fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Result<bool> {
     let mut state = State::Starting;
-    // read_message convert Bufread to vector<u8>
-    while let Some(payload)= read_lsp_payload(input)? {
+    // index of Zenkaku space,key is DocumentUri, value is the position of Zenkaku Space 
+    let mut tokens_by_uri: HashMap<String, Vec<u32>> = HashMap::new();
+
+    while let Some(payload) = read_lsp_payload(input)? {
         let Ok(message) = serde_json::from_slice::<Value>(&payload) else {
             write_palyad_as_json(output, rpc_error(&Value::Null, -32700, "Parse error"))?;
             continue;
@@ -48,13 +51,20 @@ fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Res
             )?;
             continue;
         };
+        let params = &message["params"];
+        let document_uri = params["textDocument"]["uri"].as_str();
+        let character_indexes: Option<&[u32]> = if let Some(uri) = document_uri {
+            Some(tokens_by_uri.get(uri).map(Vec::as_slice).unwrap_or(&[]))
+        } else {
+            None
+        };
 
         if method == "exit" && id.is_none() {
             return Ok(state == State::Shutdown);
         }
 
         if let Some(id) = id {
-            let reply = match handle_request(id, method, &state) {
+            let reply = match handle_request(id, method, &state, character_indexes) {
                 RequestOutcome::Transition { next_state, reply } => {
                     state = next_state;
                     reply
@@ -62,8 +72,10 @@ fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Res
                 RequestOutcome::Reply(reply) => reply,
             };
             write_palyad_as_json(output, reply)?;
-        } else if state == State::Running {
-            if let Some(params) = handle_document_notification(method, &message["params"]) {
+        } else if let (State::Running, Some(uri)) = (&state, document_uri) {
+            if let Some(params) =
+                handle_document_notification(method, params, uri, &mut tokens_by_uri)
+            {
                 write_palyad_as_json(
                     output,
                     json!({
@@ -78,7 +90,13 @@ fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Res
     Ok(true)
 }
 
-fn handle_request(id: &Value, method: &str, state: &State) -> RequestOutcome {
+// TODO: hanlde requestとrequestのvalidationはわける
+fn handle_request(
+    id: &Value,
+    method: &str,
+    state: &State,
+    current_data: Option<&[u32]>,
+) -> RequestOutcome {
     match (state, method) {
         (State::Starting, "initialize") => RequestOutcome::Transition {
             next_state: State::Running,
@@ -88,7 +106,11 @@ fn handle_request(id: &Value, method: &str, state: &State) -> RequestOutcome {
                 "result": {
                     "capabilities": {
                         "positionEncoding": "utf-16",
-                        "textDocumentSync": {"openClose": true, "change": 1}
+                        "textDocumentSync": {"openClose": true, "change": 1},
+                        "semanticTokensProvider": {
+                            "legend": {"tokenTypes": ["zenkakuSpace"], "tokenModifiers": []},
+                            "full": true
+                        }
                     },
                     "serverInfo": {
                         "name": "zenkakud-lsp",
@@ -101,6 +123,13 @@ fn handle_request(id: &Value, method: &str, state: &State) -> RequestOutcome {
             next_state: State::Shutdown,
             reply: json!({"jsonrpc": "2.0", "id": id, "result": null}),
         },
+        (State::Running, "textDocument/semanticTokens/full") => {
+            if let Some(data) = current_data {
+                RequestOutcome::Reply(json!({"jsonrpc": "2.0", "id": id, "result": {"data": data}}))
+            } else {
+                RequestOutcome::Reply(rpc_error(id, -32602, "Invalid Request"))
+            }
+        }
         (State::Starting, _) => {
             RequestOutcome::Reply(rpc_error(id, -32002, "Server not initialized"))
         }
@@ -111,31 +140,41 @@ fn handle_request(id: &Value, method: &str, state: &State) -> RequestOutcome {
     }
 }
 
-fn handle_document_notification(method: &str, params: &Value) -> Option<Value> {
+fn handle_document_notification(
+    method: &str,
+    params: &Value,
+    uri: &str,
+    tokens_by_uri: &mut HashMap<String, Vec<u32>>,
+) -> Option<Value> {
     let document = &params["textDocument"];
-    let uri = document["uri"].as_str()?;
     let text = match method {
         "textDocument/didOpen" => document["text"].as_str()?,
         "textDocument/didChange" => {
-            // Full sync means the last change is a complete document snapshot.
+            // didChangeのlastだけ文章の完全なspapshotをもつ
             let change = params["contentChanges"].as_array()?.last()?;
             if !change["range"].is_null() {
                 return None;
             }
             change["text"].as_str()?
         }
-        "textDocument/didClose" => return Some(json!({"uri": uri, "diagnostics": []})),
+        "textDocument/didClose" => {
+            tokens_by_uri.remove(uri);
+            return Some(json!({"uri": uri, "diagnostics": []}));
+        }
         _ => return None,
     };
+    let version = document["version"].as_i64()?;
+    let positions = find_full_width_spaces(text);
+    tokens_by_uri.insert(uri.to_owned(), encode_semantic_tokens(&positions));
     Some(json!({
         "uri": uri,
-        "version": document["version"].as_i64()?,
-        "diagnostics": diagnostics(text)
+        "version": version,
+        "diagnostics": diagnostics(&positions)
     }))
 }
 
-fn diagnostics(text: &str) -> Vec<Value> {
-    let mut diagnostics = Vec::new();
+fn find_full_width_spaces(text: &str) -> Vec<(u32, u32)> {
+    let mut positions = Vec::new();
     let mut line = 0;
     let mut column = 0;
     let mut characters = text.chars().peekable();
@@ -150,22 +189,52 @@ fn diagnostics(text: &str) -> Vec<Value> {
                 column = 0;
             }
             '\u{3000}' => {
-                diagnostics.push(json!({
-                    "range": {
-                        "start": {"line": line, "character": column},
-                        "end": {"line": line, "character": column + 1}
-                    },
-                    "severity": 2,
-                    "source": "zenkakud-lsp",
-                    "code": "U+3000",
-                    "message": "Full-width space (U+3000)"
-                }));
+                positions.push((line, column));
                 column += 1;
             }
-            _ => column += character.len_utf16(),
+            _ => column += character.len_utf16() as u32,
         }
     }
-    diagnostics
+    positions
+}
+
+/// 文書の先頭から順に並んだ全角スペースの位置を、LSPの `result.data` 形式に変換する。
+/// 入力は0始まりの行番号とUTF-16の列番号。
+fn encode_semantic_tokens(positions: &[(u32, u32)]) -> Vec<u32> {
+    let mut data = Vec::with_capacity(positions.len() * 5);
+    let (mut previous_line, mut previous_column) = (0, 0);
+    for &(line, column) in positions {
+        let delta_line = line - previous_line;
+        let delta_column = if delta_line == 0 {
+            column - previous_column
+        } else {
+            column
+        };
+
+        // 1トークンは [行差分, 開始列の差分, 長さ, 型番号, 修飾子] の5値。
+        // 全角スペースはUTF-16で長さ1、型はlegendの0番目 (zenkakuSpace)、修飾子は0（なし）。
+        data.extend_from_slice(&[delta_line, delta_column, 1, 0, 0]);
+        (previous_line, previous_column) = (line, column);
+    }
+    data
+}
+
+fn diagnostics(positions: &[(u32, u32)]) -> Vec<Value> {
+    positions
+        .iter()
+        .map(|&(line, column)| {
+            json!({
+                "range": {
+                    "start": {"line": line, "character": column},
+                    "end": {"line": line, "character": column + 1}
+                },
+                "severity": 2,
+                "source": "zenkakud-lsp",
+                "code": "U+3000",
+                "message": "Full-width space (U+3000)"
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -174,7 +243,9 @@ mod tests {
 
     #[test]
     fn reports_exact_utf16_ranges_across_supported_line_endings() {
-        let warnings = diagnostics("日🙂\u{3000}\u{3000}\r\n\t\u{3000}\n\u{3000}\r終\u{3000}");
+        let positions =
+            find_full_width_spaces("日🙂\u{3000}\u{3000}\r\n\t\u{3000}\n\u{3000}\r終\u{3000}");
+        let warnings = diagnostics(&positions);
         let ranges: Vec<_> = warnings
             .iter()
             .map(|warning| warning["range"].clone())
@@ -192,7 +263,21 @@ mod tests {
     }
 
     #[test]
+    fn encodes_spaces_as_relative_utf16_tokens() {
+        let positions = find_full_width_spaces("日🙂\u{3000}a\u{3000}\r\n\u{3000}");
+
+        assert_eq!(
+            encode_semantic_tokens(&positions),
+            [
+                0, 3, 1, 0, 0, // First token starts at UTF-16 column 3.
+                0, 2, 1, 0, 0, // Same line, two units after the previous start.
+                1, 0, 1, 0, 0, // New line, column 0.
+            ]
+        );
+    }
+
+    #[test]
     fn ignores_ascii_and_other_unicode_whitespace() {
-        assert!(diagnostics("日本語 English\t\u{00a0}\u{2003}\u{200b}\n").is_empty());
+        assert!(find_full_width_spaces("日本語 English\t\u{00a0}\u{2003}\u{200b}\n").is_empty());
     }
 }
