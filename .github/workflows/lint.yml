@@ -17,10 +17,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Clippy and the extension target
-        run: |
-          rustup component add clippy
-          rustup target add wasm32-wasip2
+      # rust-toolchain.toml の版と、そこに書いた clippy・rustfmt・wasm32-wasip2 を入れる
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
 
       # 警告が1件でもあれば失敗させる
       - name: Clippy (server)
@@ -37,8 +36,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install rustfmt
-        run: rustup component add rustfmt
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
 
       # 整形が必要なファイルがあれば差分を表示して失敗させる
       - name: Rustfmt (server)
