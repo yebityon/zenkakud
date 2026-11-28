@@ -1,5 +1,7 @@
 # ZEnkakuD
 
+[English](README.en.md)
+
 ZEnkakuDは、Zedで全角スペース（`U+3000`）を見つけやすくする拡張機能です。
 
 ![ZedでRustのコメント入力中に全角スペースが入り、下線と背景色、ホバー時の警告文が表示されるデモ](docs/demo.gif)
