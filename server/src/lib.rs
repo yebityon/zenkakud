@@ -44,7 +44,7 @@ pub fn read_lsp_payload(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>>
     Ok(Some(payload))
 }
 
-pub fn write_palyad_as_json(output: &mut impl Write, message: Value) -> io::Result<()> {
+pub fn write_payload_as_json(output: &mut impl Write, message: Value) -> io::Result<()> {
     let payload: Vec<u8> = serde_json::to_vec(&message)?;
     write!(output, "Content-Length: {}\r\n\r\n", payload.len())?;
     output.write_all(&payload)?;
