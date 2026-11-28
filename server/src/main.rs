@@ -4,11 +4,7 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 use zenkakud_lsp::read_lsp_payload;
 use zenkakud_lsp::rpc_error;
-use zenkakud_lsp::write_palyad_as_json;
-
-//
-// Zed <-> wasm <-> ZenkakuDLsp
-//
+use zenkakud_lsp::write_payload_as_json;
 
 #[derive(PartialEq, Eq)]
 enum State {
@@ -35,17 +31,17 @@ fn main() -> ExitCode {
 
 fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Result<bool> {
     let mut state = State::Starting;
-    // index of Zenkaku space,key is DocumentUri, value is the position of Zenkaku Space 
+    // key is DocumentUri, value is the semantic tokens data (`result.data`) of Zenkaku spaces
     let mut tokens_by_uri: HashMap<String, Vec<u32>> = HashMap::new();
 
     while let Some(payload) = read_lsp_payload(input)? {
         let Ok(message) = serde_json::from_slice::<Value>(&payload) else {
-            write_palyad_as_json(output, rpc_error(&Value::Null, -32700, "Parse error"))?;
+            write_payload_as_json(output, rpc_error(&Value::Null, -32700, "Parse error"))?;
             continue;
         };
         let id = message.get("id");
         let Some(method) = message["method"].as_str() else {
-            write_palyad_as_json(
+            write_payload_as_json(
                 output,
                 rpc_error(id.unwrap_or(&Value::Null), -32600, "Invalid request"),
             )?;
@@ -71,12 +67,12 @@ fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Res
                 }
                 RequestOutcome::Reply(reply) => reply,
             };
-            write_palyad_as_json(output, reply)?;
+            write_payload_as_json(output, reply)?;
         } else if let (State::Running, Some(uri)) = (&state, document_uri) {
             if let Some(params) =
                 handle_document_notification(method, params, uri, &mut tokens_by_uri)
             {
-                write_palyad_as_json(
+                write_payload_as_json(
                     output,
                     json!({
                         "jsonrpc": "2.0",
@@ -127,7 +123,7 @@ fn handle_request(
             if let Some(data) = current_data {
                 RequestOutcome::Reply(json!({"jsonrpc": "2.0", "id": id, "result": {"data": data}}))
             } else {
-                RequestOutcome::Reply(rpc_error(id, -32602, "Invalid Request"))
+                RequestOutcome::Reply(rpc_error(id, -32602, "Invalid params"))
             }
         }
         (State::Starting, _) => {
