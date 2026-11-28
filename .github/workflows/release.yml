@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # タグ (v0.1.0) とサーバー・拡張のバージョン (0.1.0) が一致しなければ中止する
+      - name: Check versions against the tag
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          for manifest in server/Cargo.toml extension.toml; do
+            version=$(python3 -c 'import sys, tomllib; data = tomllib.load(open(sys.argv[1], "rb")); print(data.get("package", data)["version"])' "$manifest")
+            if [ "$version" != "$tag_version" ]; then
+              echo "::error file=$manifest::version $version does not match tag $GITHUB_REF_NAME"
+              exit 1
+            fi
+          done
+
+      - name: Test
+        run: cargo test --locked --manifest-path server/Cargo.toml
+
+  build:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest, archive: tar.gz }
+          - { target: x86_64-apple-darwin, os: macos-latest, archive: tar.gz }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, archive: tar.gz }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, archive: tar.gz }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm, archive: zip }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, archive: zip }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust target
+        run: rustup target add ${{ matrix.target }}
+
+      # Linuxはmuslで静的リンクし、glibcのバージョンに依存しないバイナリにする
+      - name: Install musl tools
+        if: endsWith(matrix.target, '-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build
+        run: cargo build --locked --release --manifest-path server/Cargo.toml --target ${{ matrix.target }}
+
+      - name: Package (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        env:
+          # macOSのtarが拡張属性用の ._ ファイルを入れないようにする
+          COPYFILE_DISABLE: "1"
+        run: tar -czf "zenkakud-lsp-${{ matrix.target }}.tar.gz" -C "server/target/${{ matrix.target }}/release" zenkakud-lsp
+
+      - name: Package (zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: Compress-Archive -Path "server/target/${{ matrix.target }}/release/zenkakud-lsp.exe" -DestinationPath "zenkakud-lsp-${{ matrix.target }}.zip"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zenkakud-lsp-${{ matrix.target }}
+          path: zenkakud-lsp-${{ matrix.target }}.${{ matrix.archive }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: zenkakud-lsp-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
