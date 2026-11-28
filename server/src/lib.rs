@@ -1,5 +1,5 @@
-use std::io::{self, BufRead, Read, Write};
 use serde_json::{json, Value};
+use std::io::{self, BufRead, Read, Write};
 
 // conver binary to vec<u8>
 // Content-Length: 161\r\n\r\n<161バイトのUTF-8 JSON本文>
@@ -75,7 +75,6 @@ pub fn encode_semantic_tokens(positions: &[(u32, u32)]) -> Vec<u32> {
     }
     data
 }
-
 
 #[cfg(test)]
 mod lsp_response_tests;
