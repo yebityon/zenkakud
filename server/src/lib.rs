@@ -77,7 +77,7 @@ pub fn rpc_error(id: &Value, code: i32, message: &str) -> Value {
 
 
 #[cfg(test)]
-mod binary_to_vec_tests;
+mod lsp_response_tests;
 
 #[cfg(test)]
-mod lsp_response_tests;
+mod read_lsp_payload_tests;
