@@ -1,6 +1,6 @@
 id = "zenkakud-lsp"
 name = "ZEnkakuD"
-version = "0.1.0"
+version = "0.0.0"
 schema_version = 1
 authors = ["ZEnkakuD contributors"]
 description = "Reports full-width spaces (U+3000) as you edit."
