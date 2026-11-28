@@ -68,7 +68,7 @@ fn propagates_a_flush_error() {
 #[test]
 fn builds_json_rpc_errors_with_the_given_request_id() {
     for (id, code, message) in [
-        (json!(7), -32600, "Invalid request"),
+        (json!(7), -32600, "Invalid Request"),
         (json!("request-1"), -32601, "Method not found"),
         (Value::Null, -32700, "Parse error"),
     ] {
