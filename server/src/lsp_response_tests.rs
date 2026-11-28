@@ -1,4 +1,4 @@
-use super::{read_lsp_payload, rpc_error, write_palyad_as_json};
+use super::{read_lsp_payload, rpc_error, write_payload_as_json};
 use serde_json::{json, Value};
 use std::io::{self, BufWriter, ErrorKind, Write};
 
@@ -6,7 +6,7 @@ use std::io::{self, BufWriter, ErrorKind, Write};
 fn writes_and_flushes_a_frame_with_the_utf8_byte_length() {
     let mut output = BufWriter::with_capacity(128, Vec::new());
 
-    write_palyad_as_json(&mut output, json!({"text": "A\u{3000}B"})).unwrap();
+    write_payload_as_json(&mut output, json!({"text": "A\u{3000}B"})).unwrap();
 
     let expected = "Content-Length: 16\r\n\r\n{\"text\":\"A\u{3000}B\"}";
     assert_eq!(output.get_ref().as_slice(), expected.as_bytes());
@@ -24,7 +24,7 @@ fn writes_consecutive_frames_that_the_reader_can_decode() {
     ];
     let mut output = Vec::new();
     for message in &messages {
-        write_palyad_as_json(&mut output, message.clone()).unwrap();
+        write_payload_as_json(&mut output, message.clone()).unwrap();
     }
 
     let mut input = output.as_slice();
@@ -40,7 +40,7 @@ fn returns_an_io_error_when_the_payload_cannot_be_written() {
     let header = b"Content-Length: 4\r\n\r\n";
     let mut output = vec![0; header.len()];
 
-    let error = write_palyad_as_json(&mut output.as_mut_slice(), Value::Null).unwrap_err();
+    let error = write_payload_as_json(&mut output.as_mut_slice(), Value::Null).unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::WriteZero);
     assert_eq!(output.as_slice(), header);
@@ -60,7 +60,7 @@ fn propagates_a_flush_error() {
         }
     }
 
-    let error = write_palyad_as_json(&mut FailingFlush, Value::Null).unwrap_err();
+    let error = write_payload_as_json(&mut FailingFlush, Value::Null).unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::BrokenPipe);
 }
