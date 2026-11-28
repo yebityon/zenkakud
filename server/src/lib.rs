@@ -1,26 +1,6 @@
 use std::io::{self, BufRead, Read, Write};
 use serde_json::{json, Value};
 
-// #[derive(PartialEq, Eq)]
-// enum State {
-//     Starting,
-//     Running,
-//     Shutdown,
-// }
-//
-// fn decode_document_from_lsp_to_json(
-//     doc: &mut impl BufRead, output: &mut impl Write
-// ) -> io::Result<bool> {
-//     // todo: what is state?
-//     let mut stat = State::Starging;
-//
-//     while let Some(payload) = read
-// }
-
-
-
-
-/** utility  */
 // conver binary to vec<u8>
 // Content-Length: 161\r\n\r\n<161バイトのUTF-8 JSON本文>
 pub fn read_lsp_payload(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
