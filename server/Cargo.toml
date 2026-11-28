@@ -2,6 +2,7 @@
 name = "zenkakud-lsp"
 version = "0.0.0"
 edition = "2021"
+license = "Unlicense"
 publish = false
 
 [dependencies]

@@ -2,13 +2,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
-use zenkakud_lsp::read_lsp_payload;
-use zenkakud_lsp::rpc_error;
-use zenkakud_lsp::write_palyad_as_json;
-
-//
-// Zed <-> wasm <-> ZenkakuDLsp
-//
+use zenkakud_lsp::{encode_semantic_tokens, read_lsp_payload, rpc_error, write_payload_as_json};
 
 #[derive(PartialEq, Eq)]
 enum State {
@@ -35,17 +29,17 @@ fn main() -> ExitCode {
 
 fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Result<bool> {
     let mut state = State::Starting;
-    // index of Zenkaku space,key is DocumentUri, value is the position of Zenkaku Space 
+    // key is DocumentUri, value is the semantic tokens data (`result.data`) of Zenkaku spaces
     let mut tokens_by_uri: HashMap<String, Vec<u32>> = HashMap::new();
 
     while let Some(payload) = read_lsp_payload(input)? {
         let Ok(message) = serde_json::from_slice::<Value>(&payload) else {
-            write_palyad_as_json(output, rpc_error(&Value::Null, -32700, "Parse error"))?;
+            write_payload_as_json(output, rpc_error(&Value::Null, -32700, "Parse error"))?;
             continue;
         };
         let id = message.get("id");
         let Some(method) = message["method"].as_str() else {
-            write_palyad_as_json(
+            write_payload_as_json(
                 output,
                 rpc_error(id.unwrap_or(&Value::Null), -32600, "Invalid request"),
             )?;
@@ -71,12 +65,12 @@ fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Res
                 }
                 RequestOutcome::Reply(reply) => reply,
             };
-            write_palyad_as_json(output, reply)?;
+            write_payload_as_json(output, reply)?;
         } else if let (State::Running, Some(uri)) = (&state, document_uri) {
             if let Some(params) =
                 handle_document_notification(method, params, uri, &mut tokens_by_uri)
             {
-                write_palyad_as_json(
+                write_payload_as_json(
                     output,
                     json!({
                         "jsonrpc": "2.0",
@@ -127,7 +121,7 @@ fn handle_request(
             if let Some(data) = current_data {
                 RequestOutcome::Reply(json!({"jsonrpc": "2.0", "id": id, "result": {"data": data}}))
             } else {
-                RequestOutcome::Reply(rpc_error(id, -32602, "Invalid Request"))
+                RequestOutcome::Reply(rpc_error(id, -32602, "Invalid params"))
             }
         }
         (State::Starting, _) => {
@@ -196,27 +190,6 @@ fn find_full_width_spaces(text: &str) -> Vec<(u32, u32)> {
         }
     }
     positions
-}
-
-/// 文書の先頭から順に並んだ全角スペースの位置を、LSPの `result.data` 形式に変換する。
-/// 入力は0始まりの行番号とUTF-16の列番号。
-fn encode_semantic_tokens(positions: &[(u32, u32)]) -> Vec<u32> {
-    let mut data = Vec::with_capacity(positions.len() * 5);
-    let (mut previous_line, mut previous_column) = (0, 0);
-    for &(line, column) in positions {
-        let delta_line = line - previous_line;
-        let delta_column = if delta_line == 0 {
-            column - previous_column
-        } else {
-            column
-        };
-
-        // 1トークンは [行差分, 開始列の差分, 長さ, 型番号, 修飾子] の5値。
-        // 全角スペースはUTF-16で長さ1、型はlegendの0番目 (zenkakuSpace)、修飾子は0（なし）。
-        data.extend_from_slice(&[delta_line, delta_column, 1, 0, 0]);
-        (previous_line, previous_column) = (line, column);
-    }
-    data
 }
 
 fn diagnostics(positions: &[(u32, u32)]) -> Vec<Value> {

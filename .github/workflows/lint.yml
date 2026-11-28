@@ -1,0 +1,48 @@
+name: Lint
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Clippy and the extension target
+        run: |
+          rustup component add clippy
+          rustup target add wasm32-wasip2
+
+      # 警告が1件でもあれば失敗させる
+      - name: Clippy (server)
+        run: cargo clippy --locked --manifest-path server/Cargo.toml --all-targets -- -D warnings
+
+      # 拡張はZedと同じwasm32-wasip2向けに検査する
+      - name: Clippy (extension)
+        run: cargo clippy --locked --target wasm32-wasip2 -- -D warnings
+
+  rustfmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install rustfmt
+        run: rustup component add rustfmt
+
+      # 整形が必要なファイルがあれば差分を表示して失敗させる
+      - name: Rustfmt (server)
+        run: cargo fmt --manifest-path server/Cargo.toml --check
+
+      - name: Rustfmt (extension)
+        run: cargo fmt --check

@@ -4,7 +4,6 @@ const SERVER: &str = "zenkakud-lsp";
 
 struct ZenkakuD;
 
-
 impl zed::Extension for ZenkakuD {
     fn new() -> Self {
         Self
