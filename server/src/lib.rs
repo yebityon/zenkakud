@@ -1,4 +1,5 @@
 use std::io::{self, BufRead, Read, Write};
+use serde_json::{json, Value};
 
 // #[derive(PartialEq, Eq)]
 // enum State {
@@ -16,9 +17,13 @@ use std::io::{self, BufRead, Read, Write};
 //     while let Some(payload) = read
 // }
 
+
+
+
+/** utility  */
 // conver binary to vec<u8>
 // Content-Length: 161\r\n\r\n<161バイトのUTF-8 JSON本文>
-fn binary_to_vec(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
+pub fn read_lsp_payload(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     let mut buffer = String::new();
     if input.read_line(&mut buffer)? == 0 {
         return Ok(None);
@@ -59,5 +64,20 @@ fn binary_to_vec(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(payload))
 }
 
+pub fn write_palyad_as_json(output: &mut impl Write, message: Value) -> io::Result<()> {
+    let payload: Vec<u8> = serde_json::to_vec(&message)?;
+    write!(output, "Content-Length: {}\r\n\r\n", payload.len())?;
+    output.write_all(&payload)?;
+    output.flush()
+}
+
+pub fn rpc_error(id: &Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+
 #[cfg(test)]
 mod binary_to_vec_tests;
+
+#[cfg(test)]
+mod lsp_response_tests;
