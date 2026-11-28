@@ -2,9 +2,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
-use zenkakud_lsp::read_lsp_payload;
-use zenkakud_lsp::rpc_error;
-use zenkakud_lsp::write_payload_as_json;
+use zenkakud_lsp::{encode_semantic_tokens, read_lsp_payload, rpc_error, write_payload_as_json};
 
 #[derive(PartialEq, Eq)]
 enum State {
@@ -192,27 +190,6 @@ fn find_full_width_spaces(text: &str) -> Vec<(u32, u32)> {
         }
     }
     positions
-}
-
-/// 文書の先頭から順に並んだ全角スペースの位置を、LSPの `result.data` 形式に変換する。
-/// 入力は0始まりの行番号とUTF-16の列番号。
-fn encode_semantic_tokens(positions: &[(u32, u32)]) -> Vec<u32> {
-    let mut data = Vec::with_capacity(positions.len() * 5);
-    let (mut previous_line, mut previous_column) = (0, 0);
-    for &(line, column) in positions {
-        let delta_line = line - previous_line;
-        let delta_column = if delta_line == 0 {
-            column - previous_column
-        } else {
-            column
-        };
-
-        // 1トークンは [行差分, 開始列の差分, 長さ, 型番号, 修飾子] の5値。
-        // 全角スペースはUTF-16で長さ1、型はlegendの0番目 (zenkakuSpace)、修飾子は0（なし）。
-        data.extend_from_slice(&[delta_line, delta_column, 1, 0, 0]);
-        (previous_line, previous_column) = (line, column);
-    }
-    data
 }
 
 fn diagnostics(positions: &[(u32, u32)]) -> Vec<Value> {

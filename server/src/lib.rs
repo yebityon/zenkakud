@@ -55,6 +55,27 @@ pub fn rpc_error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
+/// 文書の先頭から順に並んだ全角スペースの位置を、LSPの `result.data` 形式に変換する。
+/// 入力は0始まりの行番号とUTF-16の列番号。
+pub fn encode_semantic_tokens(positions: &[(u32, u32)]) -> Vec<u32> {
+    let mut data = Vec::with_capacity(positions.len() * 5);
+    let (mut previous_line, mut previous_column) = (0, 0);
+    for &(line, column) in positions {
+        let delta_line = line - previous_line;
+        let delta_column = if delta_line == 0 {
+            column - previous_column
+        } else {
+            column
+        };
+
+        // 1トークンは [行差分, 開始列の差分, 長さ, 型番号, 修飾子] の5値。
+        // 全角スペースはUTF-16で長さ1、型はlegendの0番目 (zenkakuSpace)、修飾子は0（なし）。
+        data.extend_from_slice(&[delta_line, delta_column, 1, 0, 0]);
+        (previous_line, previous_column) = (line, column);
+    }
+    data
+}
+
 
 #[cfg(test)]
 mod lsp_response_tests;
