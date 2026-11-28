@@ -14,7 +14,11 @@ A full-width space between Tailwind classes, as in `class="flex　gap-4"`, makes
 
 Zed users have documented switching to fonts such as HackGen35 to make full-width spaces visible. The font draws a visible glyph for the character and changes the appearance of the entire buffer. ZEnkakuD flags each occurrence with a warning and an optional background color while keeping your chosen font.
 
+[Masaaki Ota’s Zed font workaround](https://mohhh-ok.github.io/blog/posts/2025/12-02-zed%E5%85%A8%E8%A7%92%E3%82%B9%E3%83%9A%E3%83%BC%E3%82%B9%E3%82%92%E5%8F%AF%E8%A6%96%E5%8C%96%E3%81%99%E3%82%8B/)
+
 Zenkaku, a VS Code extension for the same task, has documented use in Japanese-language developer communities.
+
+[Zenkaku on the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=mosapride.zenkaku)
 
 - Independent installation guides on Qiita and Zenn published in different years.
 - A developer’s published extension inventory listing `mosapride.zenkaku` as active.
@@ -24,11 +28,7 @@ Zenkaku, a VS Code extension for the same task, has documented use in Japanese-l
 
 - [Japanese input in Zed](https://aipicks.jp/mag/zed-guide-2026)
 - [Zed whitespace settings](https://zed.dev/docs/reference/all-settings#whitespace-map)
-- [HTML `class` attribute](https://html.spec.whatwg.org/multipage/dom.html#classes)
-- [HTML space-separated tokens](https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#space-separated-tokens)
-- [Masaaki Ota’s Zed font workaround](https://mohhh-ok.github.io/blog/posts/2025/12-02-zed%E5%85%A8%E8%A7%92%E3%82%B9%E3%83%9A%E3%83%BC%E3%82%B9%E3%82%92%E5%8F%AF%E8%A6%96%E5%8C%96%E3%81%99%E3%82%8B/)
 - [HackGen35 setup notes on Zenn](https://zenn.dev/waddy/scraps/e0264638e429c8)
-- [Zenkaku on the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=mosapride.zenkaku)
 - [Zenkaku installation guide on Qiita](https://qiita.com/yuzukaki/items/c93d0a312c251e731109)
 - [Zenkaku installation guide on Zenn](https://zenn.dev/ryo18/articles/2ddd87d0afaa1f)
 - [Active VS Code extensions on Qiita](https://qiita.com/zen7sky/items/24562eebc490535f0e83)
