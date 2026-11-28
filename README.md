@@ -1,6 +1,8 @@
 # ZEnkakuD
 
-ZEnkakuDは、Zedで全角スペース（`U+3000`）を見つけやすくする開発用拡張です。
+ZEnkakuDは、Zedで全角スペース（`U+3000`）を見つけやすくする拡張機能です。
+
+![ZedでRustのコメント入力中に全角スペースが入り、下線と背景色、ホバー時の警告文が表示されるデモ](docs/demo.gif)
 
 
 # 使い方
@@ -127,8 +129,6 @@ A　B
 ```sh
 cargo test --locked --manifest-path server/Cargo.toml
 ```
-
-テストでは、LSPメッセージの読み書き、UTF-16で数えた位置、改行コードの扱い、Semantic Tokensの相対位置への変換を確認します。
 
 # Limitation
 以下の機能は後日サポート予定です
