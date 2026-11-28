@@ -41,7 +41,7 @@ fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Res
         let Some(method) = message["method"].as_str() else {
             write_payload_as_json(
                 output,
-                rpc_error(id.unwrap_or(&Value::Null), -32600, "Invalid request"),
+                rpc_error(id.unwrap_or(&Value::Null), -32600, "Invalid Request"),
             )?;
             continue;
         };
@@ -128,7 +128,7 @@ fn handle_request(
             RequestOutcome::Reply(rpc_error(id, -32002, "Server not initialized"))
         }
         (State::Shutdown, _) | (_, "initialize") => {
-            RequestOutcome::Reply(rpc_error(id, -32600, "Invalid request"))
+            RequestOutcome::Reply(rpc_error(id, -32600, "Invalid Request"))
         }
         _ => RequestOutcome::Reply(rpc_error(id, -32601, "Method not found")),
     }
@@ -209,6 +209,9 @@ fn diagnostics(positions: &[(u32, u32)]) -> Vec<Value> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod session_tests;
 
 #[cfg(test)]
 mod tests {
