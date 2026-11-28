@@ -1,0 +1,15 @@
+[tools]
+rust = { version = "1.90.0", profile = "minimal", components = "clippy,rustfmt", targets = "wasm32-wasip2" }
+
+[tasks.test]
+description = "Run the language server tests"
+run = "cargo test --locked --manifest-path server/Cargo.toml"
+
+[tasks.lint]
+description = "Run Clippy and rustfmt checks for the server and the extension"
+run = [
+  "cargo clippy --locked --manifest-path server/Cargo.toml --all-targets -- -D warnings",
+  "cargo clippy --locked --target wasm32-wasip2 -- -D warnings",
+  "cargo fmt --manifest-path server/Cargo.toml --check",
+  "cargo fmt --check",
+]
