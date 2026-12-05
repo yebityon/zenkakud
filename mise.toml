@@ -13,3 +13,10 @@ run = [
   "cargo fmt --manifest-path server/Cargo.toml --check",
   "cargo fmt --check",
 ]
+
+[tasks.fmt]
+description = "Format the server and the extension with rustfmt"
+run = [
+  "cargo fmt --manifest-path server/Cargo.toml",
+  "cargo fmt",
+]
