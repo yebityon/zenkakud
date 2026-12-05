@@ -2,13 +2,82 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
-use zenkakud_lsp::{encode_semantic_tokens, read_lsp_payload, rpc_error, write_payload_as_json};
+use zenkakud_lsp::{
+    encode_semantic_tokens, find_full_width_spaces, read_lsp_payload, rpc_error,
+    write_payload_as_json,
+};
 
 #[derive(PartialEq, Eq)]
 enum State {
     Starting,
     Running,
     Shutdown,
+}
+
+#[derive(Debug, PartialEq)]
+struct Request {
+    id: Value,
+    method: String,
+    params: Value,
+}
+
+#[derive(Debug, PartialEq)]
+struct Notification {
+    method: String,
+    params: Value,
+}
+
+/// 受け取ったJSON-RPC 2.0のメッセージの種類
+/// Request: 応答が必要な呼び出し。`id`（数値か文字列）と `method` を持つ。
+/// Notification: 応答しない通知。`method` を持ち、`id` を持たない。
+/// Resopnse:  こちらが送ったrequestへの応答。`id`（数値・文字列・`null`）と、`result` か `error` を持つ。
+/// どれにも当てはまらないもの。`-32600` の応答に使うため、読み取れた `id` を持つ（読み取れなければ `null`）。
+#[derive(Debug, PartialEq)]
+enum Message {
+    Request(Request),
+    Notification(Notification),
+    Response { id: Value },
+    Invalid { id: Value },
+}
+
+fn is_request_id(id: &Value) -> bool {
+    id.is_number() || id.is_string()
+}
+
+fn is_response_id(id: &Value) -> bool {
+    is_request_id(id) || id.is_null()
+}
+
+fn has_result_or_error(message: &Value) -> bool {
+    message.get("result").is_some() || message.get("error").is_some()
+}
+
+impl From<Value> for Message {
+    fn from(mut message: Value) -> Self {
+        let id = message.get("id").cloned();
+        let method: Option<String> = message
+            .get("method")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let params: Value = message
+            .get_mut("params")
+            .map(Value::take)
+            .unwrap_or(Value::Null);
+        match (id, method, params) {
+            (Some(id), Some(method), params) if is_request_id(&id) => {
+                Message::Request(Request { id, method, params })
+            }
+            (None | Some(Value::Null), Some(method), params) => {
+                Message::Notification(Notification { method, params })
+            }
+            (Some(id), _, _) if is_response_id(&id) && has_result_or_error(&message) => {
+                Message::Response { id }
+            }
+            (id, _, _) => Message::Invalid {
+                id: id.filter(is_request_id).unwrap_or(Value::Null),
+            },
+        }
+    }
 }
 
 enum RequestOutcome {
@@ -37,47 +106,52 @@ fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Res
             write_payload_as_json(output, rpc_error(&Value::Null, -32700, "Parse error"))?;
             continue;
         };
-        let id = message.get("id");
-        let Some(method) = message["method"].as_str() else {
-            write_payload_as_json(
-                output,
-                rpc_error(id.unwrap_or(&Value::Null), -32600, "Invalid Request"),
-            )?;
-            continue;
-        };
-        let params = &message["params"];
-        let document_uri = params["textDocument"]["uri"].as_str();
-        let character_indexes: Option<&[u32]> = if let Some(uri) = document_uri {
-            Some(tokens_by_uri.get(uri).map(Vec::as_slice).unwrap_or(&[]))
-        } else {
-            None
-        };
-
-        if method == "exit" && id.is_none() {
-            return Ok(state == State::Shutdown);
-        }
-
-        if let Some(id) = id {
-            let reply = match handle_request(id, method, &state, character_indexes) {
-                RequestOutcome::Transition { next_state, reply } => {
-                    state = next_state;
-                    reply
-                }
-                RequestOutcome::Reply(reply) => reply,
-            };
-            write_payload_as_json(output, reply)?;
-        } else if let (State::Running, Some(uri)) = (&state, document_uri) {
-            if let Some(params) =
-                handle_document_notification(method, params, uri, &mut tokens_by_uri)
-            {
-                write_payload_as_json(
-                    output,
-                    json!({
-                        "jsonrpc": "2.0",
-                        "method": "textDocument/publishDiagnostics",
-                        "params": params
-                    }),
-                )?;
+        let message: Message = Message::from(message);
+        match message {
+            Message::Request(request) => {
+                let document_uri = request.params["textDocument"]["uri"].as_str();
+                let character_indexes: Option<&[u32]> = if let Some(uri) = document_uri {
+                    Some(tokens_by_uri.get(uri).map(Vec::as_slice).unwrap_or(&[]))
+                } else {
+                    None
+                };
+                let reply = match handle_request(&request, &state, character_indexes) {
+                    RequestOutcome::Transition { next_state, reply } => {
+                        state = next_state;
+                        reply
+                    }
+                    RequestOutcome::Reply(reply) => reply,
+                };
+                write_payload_as_json(output, reply)?;
+            }
+            Message::Notification(notification) => {
+                let uri = notification.params["textDocument"]["uri"].as_str();
+                match (notification.method.as_str(), uri, &notification.params) {
+                    ("exit", _, _) => return Ok(state == State::Shutdown),
+                    (_, Some(uri), _) if state == State::Running => {
+                        if let Some(params) =
+                            handle_document_notification(&notification, uri, &mut tokens_by_uri)
+                        {
+                            write_payload_as_json(
+                                output,
+                                json!({
+                                    "jsonrpc": "2.0",
+                                    "method": "textDocument/publishDiagnostics",
+                                    "params": params
+                                }),
+                            )?;
+                        }
+                    }
+                    (_, _, _) => {
+                        continue;
+                    }
+                };
+            }
+            Message::Response { .. } => {
+                continue; /* since zenkakud does not use response */
+            }
+            Message::Invalid { id } => {
+                write_payload_as_json(output, rpc_error(&id, -32600, "Invalid Request"))?
             }
         }
     }
@@ -85,18 +159,13 @@ fn run_lsp_session(input: &mut impl BufRead, output: &mut impl Write) -> io::Res
 }
 
 // TODO: hanlde requestとrequestのvalidationはわける
-fn handle_request(
-    id: &Value,
-    method: &str,
-    state: &State,
-    current_data: Option<&[u32]>,
-) -> RequestOutcome {
-    match (state, method) {
+fn handle_request(req: &Request, state: &State, current_data: Option<&[u32]>) -> RequestOutcome {
+    match (state, req.method.as_str()) {
         (State::Starting, "initialize") => RequestOutcome::Transition {
             next_state: State::Running,
             reply: json!({
                 "jsonrpc": "2.0",
-                "id": id,
+                "id": req.id,
                 "result": {
                     "capabilities": {
                         "positionEncoding": "utf-16",
@@ -115,33 +184,35 @@ fn handle_request(
         },
         (State::Running, "shutdown") => RequestOutcome::Transition {
             next_state: State::Shutdown,
-            reply: json!({"jsonrpc": "2.0", "id": id, "result": null}),
+            reply: json!({"jsonrpc": "2.0", "id": req.id, "result": null}),
         },
         (State::Running, "textDocument/semanticTokens/full") => {
             if let Some(data) = current_data {
-                RequestOutcome::Reply(json!({"jsonrpc": "2.0", "id": id, "result": {"data": data}}))
+                RequestOutcome::Reply(
+                    json!({"jsonrpc": "2.0", "id": req.id, "result": {"data": data}}),
+                )
             } else {
-                RequestOutcome::Reply(rpc_error(id, -32602, "Invalid params"))
+                RequestOutcome::Reply(rpc_error(&req.id, -32602, "Invalid params"))
             }
         }
         (State::Starting, _) => {
-            RequestOutcome::Reply(rpc_error(id, -32002, "Server not initialized"))
+            RequestOutcome::Reply(rpc_error(&req.id, -32002, "Server not initialized"))
         }
         (State::Shutdown, _) | (_, "initialize") => {
-            RequestOutcome::Reply(rpc_error(id, -32600, "Invalid Request"))
+            RequestOutcome::Reply(rpc_error(&req.id, -32600, "Invalid Request"))
         }
-        _ => RequestOutcome::Reply(rpc_error(id, -32601, "Method not found")),
+        _ => RequestOutcome::Reply(rpc_error(&req.id, -32601, "Method not found")),
     }
 }
 
 fn handle_document_notification(
-    method: &str,
-    params: &Value,
+    notification: &Notification,
     uri: &str,
     tokens_by_uri: &mut HashMap<String, Vec<u32>>,
 ) -> Option<Value> {
+    let params = &notification.params;
     let document = &params["textDocument"];
-    let text = match method {
+    let text = match notification.method.as_str() {
         "textDocument/didOpen" => document["text"].as_str()?,
         "textDocument/didChange" => {
             // didChangeのlastだけ文章の完全なspapshotをもつ
@@ -165,31 +236,6 @@ fn handle_document_notification(
         "version": version,
         "diagnostics": diagnostics(&positions)
     }))
-}
-
-fn find_full_width_spaces(text: &str) -> Vec<(u32, u32)> {
-    let mut positions = Vec::new();
-    let mut line = 0;
-    let mut column = 0;
-    let mut characters = text.chars().peekable();
-
-    while let Some(character) = characters.next() {
-        match character {
-            '\n' | '\r' => {
-                if character == '\r' && characters.peek() == Some(&'\n') {
-                    characters.next();
-                }
-                line += 1;
-                column = 0;
-            }
-            '\u{3000}' => {
-                positions.push((line, column));
-                column += 1;
-            }
-            _ => column += character.len_utf16() as u32,
-        }
-    }
-    positions
 }
 
 fn diagnostics(positions: &[(u32, u32)]) -> Vec<Value> {
