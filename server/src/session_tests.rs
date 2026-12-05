@@ -493,6 +493,56 @@ fn message_without_method_result_or_error_returns_invalid_request() {
     );
 }
 
+/// `"id": null` のdidOpenを、notificationとして処理する。
+/// JSON RPC: The use of Null as a value for the id member in a Request object is discouraged, because this specification uses a value of Null for Responses with an unknown id. Also, because JSON-RPC 1.0 uses an id value of Null for Notifications this could cause confusion in handling.
+/// LSP: id: integer | string;
+/// requestの `id` に `null` は使えないので、requestとしては扱わない。notificationとして扱うのは、Zedに合わせた設計（`crates/lsp/src/lsp.rs` の `NotificationOrRequest`）。
+#[test]
+fn did_open_with_null_id_is_processed_as_notification() {
+    let session = run_session(&[
+        initialize(1),
+        json!({
+            "jsonrpc": "2.0",
+            "id": null,
+            "method": "textDocument/didOpen",
+            "params": {"textDocument": {"uri": URI, "languageId": "markdown", "version": 1, "text": "A\u{3000}B"}}
+        }),
+    ]);
+
+    assert_eq!(
+        session.replies,
+        [
+            initialize_reply(1),
+            publish_diagnostics(1, json!([full_width_space_diagnostic(0, 1)])),
+        ]
+    );
+}
+
+/// `id` が数値・文字列・`null` のどれでもないメッセージに、`id` を `null` にして不正なrequestというエラーを返す。
+/// JSON RPC: An identifier established by the Client that MUST contain a String, Number, or NULL value if included.
+/// JSON RPC: -32600 | Invalid Request | The JSON sent is not a valid Request object.
+/// JSON RPC: If there was an error in detecting the id in the Request object (e.g. Parse error/Invalid Request), it MUST be Null.
+#[test]
+fn did_open_with_boolean_id_returns_invalid_request() {
+    let session = run_session(&[
+        initialize(1),
+        json!({
+            "jsonrpc": "2.0",
+            "id": true,
+            "method": "textDocument/didOpen",
+            "params": {"textDocument": {"uri": URI, "languageId": "markdown", "version": 1, "text": "A\u{3000}B"}}
+        }),
+    ]);
+
+    assert_eq!(
+        session.replies,
+        [
+            initialize_reply(1),
+            error_reply(Value::Null, -32600, "Invalid Request"),
+        ]
+    );
+}
+
 // 終了
 
 /// shutdownに、`null` の結果を返す。
@@ -602,14 +652,11 @@ fn end_of_input_without_exit_ends_session_with_success() {
     assert!(session.succeeded);
 }
 
-// responseの扱い（M1 Step 3で直す。今の実装では失敗する）
-
 /// `result` 付きのresponseには、何も返さない。
 /// JSON RPC: When a rpc call is made, the Server MUST reply with a Response, except for in the case of Notifications.
 /// responseに返事をしないことは、仕様に直接は書かれていない。返事が必要なのはrpc call（request）で、responseはrequestではない、という上の規定から導いている。
 /// Zedも、対応するrequestがないresponseには何もしない（`crates/lsp/src/input_handler.rs`）。
 #[test]
-#[ignore = "M1 Step 3: the server currently answers responses with -32600"]
 fn response_with_result_gets_no_reply() {
     let session = run_session(&[
         initialize(1),
@@ -622,7 +669,6 @@ fn response_with_result_gets_no_reply() {
 /// `error` 付きのresponseには、何も返さない。
 /// `response_with_result_gets_no_reply` と同じ。
 #[test]
-#[ignore = "M1 Step 3: the server currently answers responses with -32600"]
 fn response_with_error_gets_no_reply() {
     let session = run_session(&[
         initialize(1),
