@@ -24,6 +24,8 @@ Zenkaku, a VS Code extension for the same task, has documented use in Japanese-l
 - A developer’s published extension inventory listing `mosapride.zenkaku` as active.
 - A VS Code workspace recommendations example and an automated setup recipe that include the extension.
 
+Full-width spaces can be intentional in Japanese prose. Providing the check as an extension lets teams opt in and choose which languages report warnings through shared project settings.
+
 ### References
 
 - [Japanese input in Zed](https://aipicks.jp/mag/zed-guide-2026)
