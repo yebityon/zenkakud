@@ -76,6 +76,31 @@ pub fn encode_semantic_tokens(positions: &[(u32, u32)]) -> Vec<u32> {
     data
 }
 
+pub fn find_full_width_spaces(text: &str) -> Vec<(u32, u32)> {
+    let mut positions = Vec::new();
+    let mut line = 0;
+    let mut column = 0;
+    let mut characters = text.chars().peekable();
+
+    while let Some(character) = characters.next() {
+        match character {
+            '\n' | '\r' => {
+                if character == '\r' && characters.peek() == Some(&'\n') {
+                    characters.next();
+                }
+                line += 1;
+                column = 0;
+            }
+            '\u{3000}' => {
+                positions.push((line, column));
+                column += 1;
+            }
+            _ => column += character.len_utf16() as u32,
+        }
+    }
+    positions
+}
+
 #[cfg(test)]
 mod lsp_response_tests;
 
