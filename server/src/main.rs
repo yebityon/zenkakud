@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{json, value, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
@@ -67,7 +67,9 @@ impl From<Value> for Message {
             (Some(id), Some(method), params) if is_request_id(&id) => {
                 Message::Request(Request { id, method, params })
             }
-            (_, Some(method), params) => Message::Notification(Notification { method, params }),
+            (None | Some(Value::Null), Some(method), params) => {
+                Message::Notification(Notification { method, params })
+            }
             (Some(id), _, _) if is_response_id(&id) && has_result_or_error(&message) => {
                 Message::Response { id }
             }
